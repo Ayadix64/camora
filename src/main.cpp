@@ -44,7 +44,7 @@ void captureThread( void* buff,
                     cv::VideoCapture* cap,
                     pthread_mutex_t* capmutex,
                     std::atomic_bool* sholdclose,
-                    cv::Mat* _frame) //it runs on sepret thread to smooth the main window
+                    cv::Mat* _frame, std::atomic_bool* nwframe) //it runs on sepret thread to smooth the main window
 {
         cv::Mat frame;
         while(!*sholdclose){
@@ -78,6 +78,7 @@ void captureThread( void* buff,
                 pthread_mutex_lock(buffmut);
                 memcpy(buff, frame.data, frame.cols*frame.rows*3);
                 *_frame = frame;
+		*nwframe= 1;
                 pthread_mutex_unlock(buffmut);
         }
         return;
@@ -266,6 +267,9 @@ int main()
 	cv::VideoCapture cap;
 	pthread_mutex_t capmutex;
 	std::atomic_bool sholdclose=false;
+	std::atomic_bool newframe=true;
+	pthread_mutex_t buffmut;
+	
 	pthread_mutex_init(&capmutex, NULL);
 
 	cap.open(camera);
@@ -278,7 +282,6 @@ int main()
 	cv::cvtColor(frame, frame,cv::COLOR_BGR2RGB);
 
 	void* buff = malloc(frame.rows*frame.cols*3);
-	pthread_mutex_t buffmut;
 	pthread_mutex_init(&buffmut, NULL);
 
 	if (frame.empty()) {
@@ -289,13 +292,16 @@ int main()
 	TickTexture2D videotexture = LoadTexture(buff, frame.cols, frame.rows, 3);
 
 
-	std::thread capthr= std::thread(captureThread,buff,&buffmut ,&cap, &capmutex, &sholdclose,&frame);
+	std::thread capthr= std::thread(captureThread,buff,&buffmut ,&cap, &capmutex, &sholdclose,&frame,&newframe);
 
 	while(!glfwWindowShouldClose(window) ){
 		TickNewFrame();
 
 		pthread_mutex_lock(&buffmut);
-		ReloadTexture(&videotexture, buff, frame.cols, frame.rows, 3);
+		if(newframe){
+			ReloadTexture(&videotexture, buff, frame.cols, frame.rows, 3);
+			newframe = 0;
+		}
 		pthread_mutex_unlock(&buffmut);
 		float frameHdem = (float)frame.cols/(float)frame.rows;
 		float w = min((float)GetWindowW(),(float)GetWindowH()*frameHdem);
